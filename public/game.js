@@ -693,8 +693,8 @@
       p.facing = p.dir;
     }
 
-    // Try buffered turn near tile center
-    const turnSnap = Math.max(4.5, p.speed * dt * 1.15);
+    // Try buffered turn near tile center (forgiving window so queued swipes turn at the first available opening)
+    const turnSnap = Math.max(8, p.speed * dt * 1.35);
     if (p.nextDir !== DIRS.none && p.nextDir !== p.dir && distToCenter <= turnSnap) {
       const targetCol = col + p.nextDir.x;
       const targetRow = row + p.nextDir.y;
@@ -1964,33 +1964,81 @@
     else if (key === 'arrowright' || key === 'd') queueDirection(DIRS.right);
   });
 
-  // Touch swipe on canvas
+  // Touch swipe on game stage (instant queuing on slide + continuous steering)
+  const stageWrapper = document.getElementById('stageWrapper');
+  const swipeTarget = stageWrapper || canvas;
   let touchStartX = 0;
   let touchStartY = 0;
-  canvas.addEventListener(
+  let touchActive = false;
+  let swipeTriggered = false;
+
+  function applySwipeDirection(dx, dy) {
+    if (Math.abs(dx) > Math.abs(dy)) {
+      queueDirection(dx > 0 ? DIRS.right : DIRS.left);
+    } else {
+      queueDirection(dy > 0 ? DIRS.down : DIRS.up);
+    }
+  }
+
+  swipeTarget.addEventListener(
     'touchstart',
     (e) => {
       if (e.touches.length === 0) return;
+      if (e.target && e.target.closest('button, .modal-overlay')) return;
       audio.ensureContext();
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
+      touchActive = true;
+      swipeTriggered = false;
     },
     { passive: true }
   );
 
-  canvas.addEventListener(
+  swipeTarget.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!touchActive || e.touches.length === 0) return;
+      if (state.mode === 'playing') {
+        e.preventDefault();
+      }
+      const curX = e.touches[0].clientX;
+      const curY = e.touches[0].clientY;
+      const dx = curX - touchStartX;
+      const dy = curY - touchStartY;
+
+      if (Math.hypot(dx, dy) >= 16) {
+        applySwipeDirection(dx, dy);
+        // Anchor to current point so continuous slides queue new turns without lifting finger
+        touchStartX = curX;
+        touchStartY = curY;
+        swipeTriggered = true;
+      }
+    },
+    { passive: false }
+  );
+
+  swipeTarget.addEventListener(
     'touchend',
     (e) => {
-      if (e.changedTouches.length === 0) return;
-      const dx = e.changedTouches[0].clientX - touchStartX;
-      const dy = e.changedTouches[0].clientY - touchStartY;
-      if (Math.hypot(dx, dy) < 20) return;
-
-      if (Math.abs(dx) > Math.abs(dy)) {
-        queueDirection(dx > 0 ? DIRS.right : DIRS.left);
-      } else {
-        queueDirection(dy > 0 ? DIRS.down : DIRS.up);
+      if (!touchActive) return;
+      if (!swipeTriggered && e.changedTouches.length > 0) {
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.hypot(dx, dy) >= 12) {
+          applySwipeDirection(dx, dy);
+        }
       }
+      touchActive = false;
+      swipeTriggered = false;
+    },
+    { passive: true }
+  );
+
+  swipeTarget.addEventListener(
+    'touchcancel',
+    () => {
+      touchActive = false;
+      swipeTriggered = false;
     },
     { passive: true }
   );
