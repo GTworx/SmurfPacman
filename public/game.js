@@ -55,39 +55,44 @@
     berry: 10,
     mushroom: 50,
     potion: 100,
+    freezer: 150,
     bonus: 300,
     villainBase: 200,
   };
 
   const MAGIC_DURATION = 8.5; // seconds (scales down slightly on higher levels)
+  const FREEZE_DURATION = 7.0; // seconds ghosts stay slowed after eating Frysgodis
+  const FREEZER_ITEM_DURATION = 9.5; // seconds Frysgodis stays on the maze
+  const FREEZE_SPEED_MULTIPLIER = 0.42; // slows ghosts to 42% speed when frozen
   const BONUS_DURATION = 10.0; // seconds
   const POINTS_PER_LEVEL = 1000; // level up & speed up villains every 1000 points
+  const MAX_LEVEL = 10;
   const STORAGE_HIGHSCORE = 'smurf_pacman_highscore_v1';
   const STORAGE_MUTED = 'smurf_pacman_muted_v1';
   const STORAGE_HAT = 'smurf_pacman_hat_v1';
 
-  // Easy -> Hard progression: ghosts start noticeably slower and accelerate every 1000 pts
+  // 10-level Easy -> Hard progression: ghosts start slower and speed up every 1000 pts
   const DIFFICULTY_TIERS = [
     { label: 'Lätt', cssClass: 'tier-easy', baseSpeedTiles: 2.45 },
-    { label: 'Lätt+', cssClass: 'tier-easy', baseSpeedTiles: 2.85 },
-    { label: 'Medel', cssClass: 'tier-medium', baseSpeedTiles: 3.25 },
+    { label: 'Lätt+', cssClass: 'tier-easy', baseSpeedTiles: 2.75 },
+    { label: 'Medel', cssClass: 'tier-medium', baseSpeedTiles: 3.05 },
+    { label: 'Medel+', cssClass: 'tier-medium', baseSpeedTiles: 3.35 },
     { label: 'Utmaning', cssClass: 'tier-medium', baseSpeedTiles: 3.65 },
-    { label: 'Svår', cssClass: 'tier-hard', baseSpeedTiles: 4.05 },
-    { label: 'Expert', cssClass: 'tier-hard', baseSpeedTiles: 4.40 },
-    { label: 'Mästare', cssClass: 'tier-master', baseSpeedTiles: 4.70 },
+    { label: 'Utmaning+', cssClass: 'tier-hard', baseSpeedTiles: 3.95 },
+    { label: 'Svår', cssClass: 'tier-hard', baseSpeedTiles: 4.25 },
+    { label: 'Svår+', cssClass: 'tier-hard', baseSpeedTiles: 4.55 },
+    { label: 'Expert', cssClass: 'tier-master', baseSpeedTiles: 4.85 },
+    { label: 'Mästare', cssClass: 'tier-master', baseSpeedTiles: 5.15 },
   ];
 
   function getLevelConfig(level) {
-    const safeLevel = Math.max(1, level);
-    const tierIdx = Math.min(safeLevel - 1, DIFFICULTY_TIERS.length - 1);
-    const tier = DIFFICULTY_TIERS[tierIdx];
-    const extraLevels = Math.max(0, safeLevel - DIFFICULTY_TIERS.length);
-    const baseSpeedTiles = Math.min(5.4, tier.baseSpeedTiles + extraLevels * 0.18);
+    const safeLevel = Math.min(MAX_LEVEL, Math.max(1, level));
+    const tier = DIFFICULTY_TIERS[safeLevel - 1];
     return {
       level: safeLevel,
       label: tier.label,
       cssClass: tier.cssClass,
-      baseSpeed: baseSpeedTiles * TILE,
+      baseSpeed: tier.baseSpeedTiles * TILE,
     };
   }
 
@@ -204,6 +209,21 @@
       });
     }
 
+    playFreezeSpawn() {
+      const notes = [1174.66, 1396.91, 1760.0];
+      notes.forEach((n, idx) => {
+        this.playTone(n, 0.11, 'sine', 0.075, idx * 0.055);
+      });
+    }
+
+    playFreezeChime() {
+      const notes = [1567.98, 1318.51, 1046.5, 1396.91, 1760.0];
+      notes.forEach((n, idx) => {
+        this.playTone(n, 0.14, 'sine', 0.12, idx * 0.045);
+        this.playTone(n * 1.5, 0.09, 'triangle', 0.05, idx * 0.045 + 0.015);
+      });
+    }
+
     // Upbeat 8-bit melody inspired by the playful "La-la-la-la-la-la" Smurf motif
     playSmurfTheme(isLevelClear = false) {
       // C major cheerful bouncy motif
@@ -266,6 +286,8 @@
   const gameOverOverlay = document.getElementById('gameOverOverlay');
   const magicBanner = document.getElementById('magicBanner');
   const magicTimerEl = document.getElementById('magicTimer');
+  const freezeBanner = document.getElementById('freezeBanner');
+  const freezeTimerEl = document.getElementById('freezeTimer');
   const levelToast = document.getElementById('levelToast');
   const levelToastText = document.getElementById('levelToastText');
   const levelBanner = document.getElementById('levelBanner');
@@ -300,6 +322,7 @@
     grid: [],
     pelletsRemaining: 0,
     magicTimer: 0,
+    freezeTimer: 0,
     levelToastTimer: 0,
     villainCombo: 0,
     modeTimer: 0,
@@ -312,6 +335,14 @@
       timer: 0,
       cooldown: 11,
       kind: 'goldenBerry', // alternates 'goldenBerry' | 'cake'
+    },
+
+    freezer: {
+      active: false,
+      x: 10,
+      y: 12,
+      timer: 0,
+      cooldown: 12,
     },
 
     player: null,
@@ -482,8 +513,10 @@
     state.player = createPlayer();
     state.villains = createVillains();
     state.magicTimer = 0;
+    state.freezeTimer = 0;
     state.villainCombo = 0;
     magicBanner.classList.add('hidden');
+    freezeBanner.classList.add('hidden');
   }
 
   function spawnPopup(x, y, text, color = '#FFD700', size = 15) {
@@ -539,8 +572,8 @@
       spawnPopup(x, y, `+${points}`, color, points >= 200 ? 17 : 14);
     }
 
-    // Level up every 1000 points and immediately speed up villains
-    const computedLevel = Math.floor(state.score / POINTS_PER_LEVEL) + 1;
+    // Level up every 1000 points (up to 10 levels) and immediately speed up villains
+    const computedLevel = Math.min(MAX_LEVEL, Math.floor(state.score / POINTS_PER_LEVEL) + 1);
     if (computedLevel > state.level) {
       state.level = computedLevel;
       syncVillainSpeeds();
@@ -583,13 +616,16 @@
     const levelCfg = getLevelConfig(state.level);
     scoreEl.textContent = String(state.score);
     highScoreEl.textContent = String(state.highScore);
-    levelEl.textContent = String(levelCfg.level);
+    levelEl.textContent = `${levelCfg.level}/${MAX_LEVEL}`;
     levelDifficultyEl.textContent = levelCfg.label;
 
     levelPill.classList.remove('tier-easy', 'tier-medium', 'tier-hard', 'tier-master');
     levelPill.classList.add(levelCfg.cssClass);
 
-    const progressPct = ((state.score % POINTS_PER_LEVEL) / POINTS_PER_LEVEL) * 100;
+    const progressPct =
+      levelCfg.level >= MAX_LEVEL
+        ? 100
+        : ((state.score % POINTS_PER_LEVEL) / POINTS_PER_LEVEL) * 100;
     levelProgressBar.style.width = `${progressPct}%`;
     renderLives();
   }
@@ -608,6 +644,8 @@
     state.bonus.active = false;
     state.bonus.cooldown = 10;
     state.bonus.kind = 'goldenBerry';
+    state.freezer.active = false;
+    state.freezer.cooldown = 8 + Math.random() * 6;
 
     initGrid();
     resetPositions();
@@ -617,6 +655,7 @@
     gameOverOverlay.classList.add('hidden');
     levelBanner.classList.add('hidden');
     levelToast.classList.add('hidden');
+    freezeBanner.classList.add('hidden');
     state.levelToastTimer = 0;
 
     state.mode = 'playing';
@@ -640,12 +679,14 @@
     const levelCfg = getLevelConfig(state.level);
 
     levelBannerTag.textContent = 'BANA AVKLARAD!';
-    levelBannerTitle.textContent = `NIVÅ ${levelCfg.level} · ${levelCfg.label}`;
+    levelBannerTitle.textContent = `NIVÅ ${levelCfg.level}/${MAX_LEVEL} · ${levelCfg.label}`;
     levelBannerSub.textContent = 'Alla bär samlade! Ny skogsbana laddas...';
     levelBanner.classList.remove('hidden');
     magicBanner.classList.add('hidden');
+    freezeBanner.classList.add('hidden');
     levelToast.classList.add('hidden');
     state.levelToastTimer = 0;
+    state.freezeTimer = 0;
     updateHUD();
     audio.playSmurfTheme(true);
   }
@@ -655,7 +696,9 @@
     state.modeTimer = 1.25;
     state.player.deathProgress = 0;
     state.magicTimer = 0;
+    state.freezeTimer = 0;
     magicBanner.classList.add('hidden');
+    freezeBanner.classList.add('hidden');
     spawnParticles(state.player.x, state.player.y, '#FFD700', 18, 110);
     audio.playLifeLost();
   }
@@ -665,10 +708,12 @@
     state.mode = 'gameover';
     finalScoreEl.textContent = String(state.score);
     finalHighScoreEl.textContent = String(state.highScore);
-    finalLevelEl.textContent = `${levelCfg.level} (${levelCfg.label})`;
+    finalLevelEl.textContent = `${levelCfg.level}/${MAX_LEVEL} (${levelCfg.label})`;
     newRecordMsg.classList.toggle('hidden', !state.newRecord);
     levelToast.classList.add('hidden');
+    freezeBanner.classList.add('hidden');
     state.levelToastTimer = 0;
+    state.freezeTimer = 0;
     gameOverOverlay.classList.remove('hidden');
   }
 
@@ -777,6 +822,22 @@
         addScore(SCORE_VALUES.bonus, bPos.x, bPos.y, '#FFD700');
         spawnParticles(bPos.x, bPos.y, '#FFD700', 22, 120);
         audio.playBonusEat();
+      }
+    }
+
+    // Freezer godis (Frysgodis) pickup — slows down all ghosts!
+    if (state.freezer.active) {
+      const fPos = tileCenter(state.freezer.x, state.freezer.y);
+      if (Math.hypot(p.x - fPos.x, p.y - fPos.y) < TILE * 0.65) {
+        state.freezer.active = false;
+        state.freezer.cooldown = 14 + Math.random() * 9;
+        state.freezeTimer = FREEZE_DURATION;
+        freezeBanner.classList.remove('hidden');
+        freezeTimerEl.textContent = `${state.freezeTimer.toFixed(1)}s`;
+        addScore(SCORE_VALUES.freezer, fPos.x, fPos.y, '#7DF9FF');
+        spawnPopup(fPos.x, fPos.y - 14, '❄️ FRYS!', '#7DF9FF', 13);
+        spawnParticles(fPos.x, fPos.y, '#7DF9FF', 22, 115);
+        audio.playFreezeChime();
       }
     }
   }
@@ -915,7 +976,7 @@
       }
 
       if (v.status === 'exiting') {
-        const exitSpeed = v.speed * 0.8;
+        const exitSpeed = v.speed * 0.8 * (state.freezeTimer > 0 ? FREEZE_SPEED_MULTIPLIER : 1);
         // Align horizontally with gate col 10, then move up through gate to row 7
         if (Math.abs(v.x - castleExit.x) > 2) {
           v.x += Math.sign(castleExit.x - v.x) * Math.min(Math.abs(castleExit.x - v.x), exitSpeed * dt);
@@ -936,8 +997,13 @@
       let spd = v.speed;
       if (v.status === 'eaten') {
         spd = v.speed * 1.9;
-      } else if (v.frightened) {
-        spd = v.speed * 0.6;
+      } else {
+        if (v.frightened) {
+          spd = v.speed * 0.6;
+        }
+        if (state.freezeTimer > 0) {
+          spd = Math.min(spd, v.speed * FREEZE_SPEED_MULTIPLIER);
+        }
       }
 
       const col = Math.floor(v.x / TILE);
@@ -1004,6 +1070,51 @@
           triggerLifeLost();
           return;
         }
+      }
+    }
+  }
+
+  function pickRandomOpenTile() {
+    const candidates = [];
+    const pCol = state.player ? Math.floor(state.player.x / TILE) : -1;
+    const pRow = state.player ? Math.floor(state.player.y / TILE) : -1;
+
+    for (let r = 1; r < ROWS - 1; r++) {
+      for (let c = 1; c < COLS - 1; c++) {
+        // Exclude Gargamel's Castle interior & gate area (cols 8..12, rows 8..11)
+        if (c >= 8 && c <= 12 && r >= 8 && r <= 11) continue;
+        // Exclude outer tunnel wings
+        if (r === 9 && (c <= 2 || c >= COLS - 3)) continue;
+        if (isWallTile(c, r, false)) continue;
+        // Avoid spawning right on top of the player or active bonus
+        if (Math.hypot(c - pCol, r - pRow) < 3) continue;
+        if (state.bonus.active && c === state.bonus.x && r === state.bonus.y) continue;
+        candidates.push({ x: c, y: r });
+      }
+    }
+
+    if (candidates.length === 0) return { x: 10, y: 12 };
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  function updateFreezer(dt) {
+    if (state.freezer.active) {
+      state.freezer.timer -= dt;
+      if (state.freezer.timer <= 0) {
+        state.freezer.active = false;
+        state.freezer.cooldown = 13 + Math.random() * 9;
+      }
+    } else {
+      state.freezer.cooldown -= dt;
+      if (state.freezer.cooldown <= 0) {
+        const spot = pickRandomOpenTile();
+        state.freezer.x = spot.x;
+        state.freezer.y = spot.y;
+        state.freezer.active = true;
+        state.freezer.timer = FREEZER_ITEM_DURATION;
+        const pos = tileCenter(spot.x, spot.y);
+        spawnParticles(pos.x, pos.y, '#7DF9FF', 14, 75);
+        audio.playFreezeSpawn();
       }
     }
   }
@@ -1085,7 +1196,17 @@
         }
       }
 
+      if (state.freezeTimer > 0) {
+        state.freezeTimer -= dt;
+        freezeTimerEl.textContent = `${Math.max(0, state.freezeTimer).toFixed(1)}s`;
+        if (state.freezeTimer <= 0) {
+          state.freezeTimer = 0;
+          freezeBanner.classList.add('hidden');
+        }
+      }
+
       updateBonus(dt);
+      updateFreezer(dt);
       updatePlayer(dt);
       if (state.mode === 'playing') {
         updateVillains(dt);
@@ -1111,6 +1232,8 @@
         resetPositions();
         state.bonus.active = false;
         state.bonus.cooldown = 10;
+        state.freezer.active = false;
+        state.freezer.cooldown = 9 + Math.random() * 6;
         state.mode = 'playing';
       }
     }
@@ -1504,6 +1627,71 @@
         ctx.restore();
       }
     }
+
+    // Freezer Godis (Frysgodis): icy wrapped candy that slows down ghosts
+    if (state.freezer.active) {
+      const fPos = tileCenter(state.freezer.x, state.freezer.y);
+      const bob = Math.sin(state.elapsed * 5.5) * 2.0;
+      const blink = state.freezer.timer < 2.2 && Math.floor(state.elapsed * 10) % 2 === 0;
+      if (!blink) {
+        ctx.save();
+        ctx.translate(fPos.x, fPos.y + bob);
+
+        // Shimmering frost halo
+        ctx.strokeStyle = 'rgba(125, 249, 255, 0.78)';
+        ctx.shadowColor = '#7DF9FF';
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 11 + pulse * 2.2, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Rotate candy slightly for playful arcade look
+        ctx.rotate(-0.28);
+
+        // Candy wrapper twists (left & right)
+        ctx.fillStyle = '#CFFBFF';
+        ctx.beginPath();
+        ctx.moveTo(-6, 0);
+        ctx.lineTo(-11.5, -4.5);
+        ctx.lineTo(-10.2, 0);
+        ctx.lineTo(-11.5, 4.5);
+        ctx.closePath();
+        ctx.moveTo(6, 0);
+        ctx.lineTo(11.5, -4.5);
+        ctx.lineTo(10.2, 0);
+        ctx.lineTo(11.5, 4.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Icy candy center
+        const candyGrad = ctx.createRadialGradient(-2, -2, 1, 0, 0, 7.5);
+        candyGrad.addColorStop(0, '#FFFFFF');
+        candyGrad.addColorStop(0.45, '#7DF9FF');
+        candyGrad.addColorStop(1, '#0099FF');
+        ctx.fillStyle = candyGrad;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 7.2, 5.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Frost swirl / snowflake sparkle inside candy
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-3.2, 0);
+        ctx.lineTo(3.2, 0);
+        ctx.moveTo(0, -3.2);
+        ctx.lineTo(0, 3.2);
+        ctx.moveTo(-2.2, -2.2);
+        ctx.lineTo(2.2, 2.2);
+        ctx.moveTo(-2.2, 2.2);
+        ctx.lineTo(2.2, -2.2);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
   }
 
   function drawPlayer() {
@@ -1686,6 +1874,24 @@
         drawGnapSmurf(v.dir, '#9D4EDD', '#6A1B9A');
       } else {
         drawGnapSmurf(v.dir, '#4C1D95', '#FF3B9A');
+      }
+
+      // Icy frost aura when slowed by Frysgodis
+      if (state.freezeTimer > 0) {
+        const frostFlash = state.freezeTimer < 1.8 && Math.floor(state.elapsed * 10) % 2 === 0;
+        if (!frostFlash) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(125, 249, 255, 0.85)';
+          ctx.fillStyle = 'rgba(125, 249, 255, 0.16)';
+          ctx.shadowColor = '#7DF9FF';
+          ctx.shadowBlur = 10;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, 12.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       ctx.restore();

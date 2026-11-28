@@ -34,10 +34,10 @@
           <span class="stat-label">REKORD</span>
           <span id="highScoreValue" class="stat-value">0</span>
         </div>
-        <div id="levelPill" class="stat-pill stat-level tier-easy" title="Nivån ökar var 1000:e poäng — skurkarna blir snabbare!">
+        <div id="levelPill" class="stat-pill stat-level tier-easy" title="10 nivåer — ökar var 1000:e poäng!">
           <span class="stat-label">NIVÅ</span>
           <div class="level-value-row">
-            <span id="levelValue" class="stat-value">1</span>
+            <span id="levelValue" class="stat-value">1/10</span>
             <span id="levelDifficulty" class="level-diff-badge">Lätt</span>
           </div>
           <div class="level-progress-track" aria-hidden="true">
@@ -81,6 +81,10 @@
         <span>Trolldryck <strong>100p</strong></span>
       </div>
       <div class="legend-item">
+        <span class="legend-swatch swatch-freezer" aria-hidden="true"></span>
+        <span>Frysgodis <strong>150p</strong></span>
+      </div>
+      <div class="legend-item">
         <span class="legend-swatch swatch-golden" aria-hidden="true"></span>
         <span>Gyllene Bär / Bakelse <strong>300p</strong></span>
       </div>
@@ -95,9 +99,14 @@
       <div class="canvas-frame">
         <canvas id="gameCanvas" aria-label="Smurf-Pac-Man spelplan"></canvas>
 
-        <!-- Magic Mode Status Indicator -->
-        <div id="magicBanner" class="magic-banner hidden" aria-live="polite">
-          ✨ SMURFMAGI AKTIV! Jaga skurkarna! <span id="magicTimer">8.0s</span>
+        <!-- Active Effect Status Banners -->
+        <div class="status-banners" aria-live="polite">
+          <div id="magicBanner" class="magic-banner hidden">
+            ✨ SMURFMAGI AKTIV! Jaga skurkarna! <span id="magicTimer">8.5s</span>
+          </div>
+          <div id="freezeBanner" class="freeze-banner hidden">
+            ❄️ FRYSGODIS! Skurkarna är nedfrysta! <span id="freezeTimer">7.0s</span>
+          </div>
         </div>
 
         <!-- Score-Based Level Up Toast (non-blocking) -->
