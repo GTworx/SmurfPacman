@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#06141B">
+  <title>Smurf-Pac-Man — Den Förtrollade Smurfskogen</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="forest-backdrop" aria-hidden="true"></div>
+
+  <main class="arcade-shell">
+    <!-- Top HUD -->
+    <header class="hud-bar" aria-label="Spelstatus">
+      <div class="brand-cluster">
+        <div class="brand-hat" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28">
+            <path d="M5 24 C5 12, 12 4, 21 5 C26 5.5, 28 9, 25 12 C22 14.5, 20 13, 18 14 C19 17, 24 19, 26 24 Z" fill="#F6FBFF" stroke="#0099FF" stroke-width="1.6" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>SMURF-PAC-MAN</h1>
+          <span class="brand-sub">Smurfskogens Arkad</span>
+        </div>
+      </div>
+
+      <div class="stats-cluster">
+        <div class="stat-pill">
+          <span class="stat-label">POÄNG</span>
+          <span id="scoreValue" class="stat-value">0</span>
+        </div>
+        <div class="stat-pill stat-gold">
+          <span class="stat-label">REKORD</span>
+          <span id="highScoreValue" class="stat-value">0</span>
+        </div>
+        <div class="stat-pill stat-emerald">
+          <span class="stat-label">NIVÅ</span>
+          <span id="levelValue" class="stat-value">1</span>
+        </div>
+        <div class="stat-pill stat-lives" aria-label="Liv kvar">
+          <span class="stat-label">LIV</span>
+          <div id="livesContainer" class="lives-icons"></div>
+        </div>
+      </div>
+
+      <div class="controls-cluster">
+        <button id="hatToggleBtn" class="hud-btn" type="button" title="Byt mellan vit Smurfhatt och Gammelsmurfs röda hatt">
+          <span class="btn-dot hat-white" id="hatDot"></span>
+          <span id="hatLabel">Vit Hatt</span>
+        </button>
+        <button id="muteBtn" class="hud-btn" type="button" aria-pressed="false" title="Ljud på / av (M)">
+          <span id="muteIcon" aria-hidden="true">🔊</span>
+          <span id="muteLabel">Ljud</span>
+        </button>
+        <button id="pauseBtn" class="hud-btn" type="button" title="Pausa (P / Mellanslag)">
+          <span aria-hidden="true">⏸</span>
+          <span>Paus</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Treat & Scoring Legend -->
+    <section class="legend-bar" aria-label="Poängöversikt">
+      <div class="legend-item">
+        <span class="legend-swatch swatch-berry" aria-hidden="true"></span>
+        <span>Smurfbär <strong>10p</strong></span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-swatch swatch-mushroom" aria-hidden="true"></span>
+        <span>Svamp <strong>50p</strong></span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-swatch swatch-potion" aria-hidden="true"></span>
+        <span>Trolldryck <strong>100p</strong></span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-swatch swatch-golden" aria-hidden="true"></span>
+        <span>Gyllene Bär / Bakelse <strong>300p</strong></span>
+      </div>
+      <div class="legend-item">
+        <span class="legend-swatch swatch-villain" aria-hidden="true"></span>
+        <span>Skurkar <strong>200–1600p</strong></span>
+      </div>
+    </section>
+
+    <!-- Game Stage -->
+    <section class="stage-wrapper" id="stageWrapper">
+      <div class="canvas-frame">
+        <canvas id="gameCanvas" aria-label="Smurf-Pac-Man spelplan"></canvas>
+
+        <!-- Magic Mode Status Indicator -->
+        <div id="magicBanner" class="magic-banner hidden" aria-live="polite">
+          ✨ SMURFMAGI AKTIV! Jaga skurkarna! <span id="magicTimer">8.0s</span>
+        </div>
+
+        <!-- Level Up Banner -->
+        <div id="levelBanner" class="level-banner hidden" aria-live="polite">
+          <div class="level-banner-card">
+            <span class="level-tag">NIVÅ AVKLARAD!</span>
+            <h2 id="levelBannerTitle">NIVÅ 2</h2>
+            <p id="levelBannerSub">Gargamel och Azrael blir snabbare...</p>
+          </div>
+        </div>
+
+        <!-- Start Overlay -->
+        <div id="startOverlay" class="modal-overlay">
+          <div class="modal-card start-card">
+            <div class="modal-badge">FÖRTROLLAD SKOGSARKAD</div>
+            <h2 class="modal-title">SMURF-PAC-MAN</h2>
+            <p class="modal-desc">
+              Samla alla <strong>Smurfbär</strong> och <strong>Svampar</strong> i Smurfbyn!
+              Drick <strong>Gammelsmurfs Trolldryck</strong> för att aktivera Smurfmagi och jaga bort
+              <strong>Gargamel</strong>, <strong>Azrael</strong> och <strong>Gnap-smurfarna</strong>.
+            </p>
+            <div class="villain-preview">
+              <span class="v-chip v-gargamel">Gargamel (Jägare)</span>
+              <span class="v-chip v-azrael">Azrael (Bakhåll)</span>
+              <span class="v-chip v-gnap1">Gnap-smurf (Patrull)</span>
+              <span class="v-chip v-gnap2">Skugg-gnap (Vild)</span>
+            </div>
+            <button id="startBtn" class="primary-btn" type="button">
+              ✨ Smurfa Igång!
+            </button>
+            <p class="controls-hint">
+              Styr med <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> eller <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> • Svep på mobil • <kbd>P</kbd>/<kbd>Mellanslag</kbd> för paus
+            </p>
+          </div>
+        </div>
+
+        <!-- Pause Overlay -->
+        <div id="pauseOverlay" class="modal-overlay hidden">
+          <div class="modal-card">
+            <div class="modal-badge">PAUSAD</div>
+            <h2 class="modal-title">Smurfpaus</h2>
+            <p class="modal-desc">Tryck på <kbd>P</kbd> eller <kbd>Mellanslag</kbd> för att fortsätta äventyret.</p>
+            <div class="modal-actions">
+              <button id="resumeBtn" class="primary-btn" type="button">Fortsätt</button>
+              <button id="restartFromPauseBtn" class="secondary-btn" type="button">Börja om</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Game Over Overlay -->
+        <div id="gameOverOverlay" class="modal-overlay hidden">
+          <div class="modal-card gameover-card">
+            <div class="modal-badge badge-danger" id="gameOverBadge">SPELET SLUT</div>
+            <h2 class="modal-title">Gargamel Fångade Dig!</h2>
+            <div class="final-stats">
+              <div class="final-stat">
+                <span>SLUTPOÄNG</span>
+                <strong id="finalScore">0</strong>
+              </div>
+              <div class="final-stat">
+                <span>REKORD</span>
+                <strong id="finalHighScore">0</strong>
+              </div>
+              <div class="final-stat">
+                <span>NIVÅ</span>
+                <strong id="finalLevel">1</strong>
+              </div>
+            </div>
+            <p id="newRecordMsg" class="new-record-msg hidden">🏆 NYTT REKORD I SMURFBYN!</p>
+            <button id="restartBtn" class="primary-btn" type="button">
+              🔄 Spela Igen
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile Touch D-Pad (shown on touch/small screens) -->
+      <div class="touch-dpad" aria-label="Riktningsknappar för mobil">
+        <button class="dpad-btn dpad-up" data-dir="up" type="button" aria-label="Upp">▲</button>
+        <div class="dpad-middle">
+          <button class="dpad-btn dpad-left" data-dir="left" type="button" aria-label="Vänster">◀</button>
+          <button class="dpad-btn dpad-down" data-dir="down" type="button" aria-label="Ner">▼</button>
+          <button class="dpad-btn dpad-right" data-dir="right" type="button" aria-label="Höger">▶</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>

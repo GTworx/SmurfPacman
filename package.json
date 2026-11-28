@@ -1,0 +1,13 @@
+{
+  "name": "smurf-pac-man",
+  "version": "1.0.0",
+  "description": "Smurf-Pac-Man — Enchanted twilight-forest arcade game built with HTML5 Canvas, CSS, and vanilla JavaScript.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "private": true
+}
