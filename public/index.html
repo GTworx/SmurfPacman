@@ -34,9 +34,15 @@
           <span class="stat-label">REKORD</span>
           <span id="highScoreValue" class="stat-value">0</span>
         </div>
-        <div class="stat-pill stat-emerald">
+        <div id="levelPill" class="stat-pill stat-level tier-easy" title="Nivån ökar var 1000:e poäng — skurkarna blir snabbare!">
           <span class="stat-label">NIVÅ</span>
-          <span id="levelValue" class="stat-value">1</span>
+          <div class="level-value-row">
+            <span id="levelValue" class="stat-value">1</span>
+            <span id="levelDifficulty" class="level-diff-badge">Lätt</span>
+          </div>
+          <div class="level-progress-track" aria-hidden="true">
+            <div id="levelProgressBar" class="level-progress-fill" style="width: 0%"></div>
+          </div>
         </div>
         <div class="stat-pill stat-lives" aria-label="Liv kvar">
           <span class="stat-label">LIV</span>
@@ -94,10 +100,15 @@
           ✨ SMURFMAGI AKTIV! Jaga skurkarna! <span id="magicTimer">8.0s</span>
         </div>
 
-        <!-- Level Up Banner -->
+        <!-- Score-Based Level Up Toast (non-blocking) -->
+        <div id="levelToast" class="level-toast hidden" aria-live="polite">
+          <span id="levelToastText">⚡ NIVÅ 2 — Lätt+! Skurkarna blir snabbare!</span>
+        </div>
+
+        <!-- Board Clear Banner -->
         <div id="levelBanner" class="level-banner hidden" aria-live="polite">
           <div class="level-banner-card">
-            <span class="level-tag">NIVÅ AVKLARAD!</span>
+            <span class="level-tag" id="levelBannerTag">BANA AVKLARAD!</span>
             <h2 id="levelBannerTitle">NIVÅ 2</h2>
             <p id="levelBannerSub">Gargamel och Azrael blir snabbare...</p>
           </div>

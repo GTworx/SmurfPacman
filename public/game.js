@@ -59,11 +59,37 @@
     villainBase: 200,
   };
 
-  const MAGIC_DURATION = 8.0; // seconds
+  const MAGIC_DURATION = 8.5; // seconds (scales down slightly on higher levels)
   const BONUS_DURATION = 10.0; // seconds
+  const POINTS_PER_LEVEL = 1000; // level up & speed up villains every 1000 points
   const STORAGE_HIGHSCORE = 'smurf_pacman_highscore_v1';
   const STORAGE_MUTED = 'smurf_pacman_muted_v1';
   const STORAGE_HAT = 'smurf_pacman_hat_v1';
+
+  // Easy -> Hard progression: ghosts start noticeably slower and accelerate every 1000 pts
+  const DIFFICULTY_TIERS = [
+    { label: 'Lätt', cssClass: 'tier-easy', baseSpeedTiles: 2.45 },
+    { label: 'Lätt+', cssClass: 'tier-easy', baseSpeedTiles: 2.85 },
+    { label: 'Medel', cssClass: 'tier-medium', baseSpeedTiles: 3.25 },
+    { label: 'Utmaning', cssClass: 'tier-medium', baseSpeedTiles: 3.65 },
+    { label: 'Svår', cssClass: 'tier-hard', baseSpeedTiles: 4.05 },
+    { label: 'Expert', cssClass: 'tier-hard', baseSpeedTiles: 4.40 },
+    { label: 'Mästare', cssClass: 'tier-master', baseSpeedTiles: 4.70 },
+  ];
+
+  function getLevelConfig(level) {
+    const safeLevel = Math.max(1, level);
+    const tierIdx = Math.min(safeLevel - 1, DIFFICULTY_TIERS.length - 1);
+    const tier = DIFFICULTY_TIERS[tierIdx];
+    const extraLevels = Math.max(0, safeLevel - DIFFICULTY_TIERS.length);
+    const baseSpeedTiles = Math.min(5.4, tier.baseSpeedTiles + extraLevels * 0.18);
+    return {
+      level: safeLevel,
+      label: tier.label,
+      cssClass: tier.cssClass,
+      baseSpeed: baseSpeedTiles * TILE,
+    };
+  }
 
   // =========================================================================
   // 2. RETRO WEB AUDIO SYNTHESIZER (ZERO EXTERNAL ASSETS)
@@ -170,6 +196,14 @@
       });
     }
 
+    playLevelUpChime() {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((n, idx) => {
+        this.playTone(n, 0.13, 'triangle', 0.12, idx * 0.055);
+        this.playTone(n * 0.5, 0.11, 'sine', 0.06, idx * 0.055);
+      });
+    }
+
     // Upbeat 8-bit melody inspired by the playful "La-la-la-la-la-la" Smurf motif
     playSmurfTheme(isLevelClear = false) {
       // C major cheerful bouncy motif
@@ -214,7 +248,10 @@
 
   const scoreEl = document.getElementById('scoreValue');
   const highScoreEl = document.getElementById('highScoreValue');
+  const levelPill = document.getElementById('levelPill');
   const levelEl = document.getElementById('levelValue');
+  const levelDifficultyEl = document.getElementById('levelDifficulty');
+  const levelProgressBar = document.getElementById('levelProgressBar');
   const livesEl = document.getElementById('livesContainer');
 
   const hatToggleBtn = document.getElementById('hatToggleBtn');
@@ -229,7 +266,10 @@
   const gameOverOverlay = document.getElementById('gameOverOverlay');
   const magicBanner = document.getElementById('magicBanner');
   const magicTimerEl = document.getElementById('magicTimer');
+  const levelToast = document.getElementById('levelToast');
+  const levelToastText = document.getElementById('levelToastText');
   const levelBanner = document.getElementById('levelBanner');
+  const levelBannerTag = document.getElementById('levelBannerTag');
   const levelBannerTitle = document.getElementById('levelBannerTitle');
   const levelBannerSub = document.getElementById('levelBannerSub');
 
@@ -260,6 +300,7 @@
     grid: [],
     pelletsRemaining: 0,
     magicTimer: 0,
+    levelToastTimer: 0,
     villainCombo: 0,
     modeTimer: 0,
     elapsed: 0,
@@ -363,7 +404,8 @@
   }
 
   function createVillains() {
-    const baseSpeed = (3.85 + Math.min(state.level - 1, 7) * 0.24) * TILE;
+    const levelCfg = getLevelConfig(state.level);
+    const baseSpeed = levelCfg.baseSpeed;
     const defs = [
       {
         id: 'gargamel',
@@ -384,7 +426,7 @@
         row: 9,
         dir: DIRS.up,
         scatter: { x: 1, y: 1 },
-        releaseDelay: 2.2,
+        releaseDelay: 3.0,
         speedFactor: 0.99,
       },
       {
@@ -395,7 +437,7 @@
         row: 10,
         dir: DIRS.right,
         scatter: { x: 19, y: 19 },
-        releaseDelay: 4.5,
+        releaseDelay: 5.5,
         speedFactor: 0.96,
       },
       {
@@ -406,7 +448,7 @@
         row: 10,
         dir: DIRS.left,
         scatter: { x: 1, y: 19 },
-        releaseDelay: 6.8,
+        releaseDelay: 8.0,
         speedFactor: 0.94,
       },
     ];
@@ -421,12 +463,19 @@
         homeRow: d.row,
         speed: baseSpeed * d.speedFactor,
         status: d.releaseDelay === 0 ? 'active' : 'inCastle', // 'inCastle' | 'exiting' | 'active' | 'eaten'
-        releaseTimer: Math.max(0, d.releaseDelay - (state.level - 1) * 0.45),
+        releaseTimer: Math.max(0, d.releaseDelay - (state.level - 1) * 0.55),
         frightened: false,
         animPhase: Math.random() * Math.PI * 2,
         lastDecisionTile: '',
       };
     });
+  }
+
+  function syncVillainSpeeds() {
+    const { baseSpeed } = getLevelConfig(state.level);
+    for (const v of state.villains) {
+      v.speed = baseSpeed * v.speedFactor;
+    }
   }
 
   function resetPositions() {
@@ -466,6 +515,19 @@
     }
   }
 
+  function showScoreLevelUp(levelCfg) {
+    levelToastText.textContent = `⚡ NIVÅ ${levelCfg.level} (${levelCfg.label}) — Skurkarna blir snabbare!`;
+    levelToast.classList.remove('hidden');
+    state.levelToastTimer = 2.6;
+
+    levelPill.classList.remove('level-pulse');
+    void levelPill.offsetWidth; // trigger reflow for repeat animation
+    levelPill.classList.add('level-pulse');
+    setTimeout(() => levelPill.classList.remove('level-pulse'), 450);
+
+    audio.playLevelUpChime();
+  }
+
   function addScore(points, x, y, color = '#5CE1FF') {
     state.score += points;
     if (state.score > state.highScore) {
@@ -476,6 +538,15 @@
     if (x !== undefined && y !== undefined) {
       spawnPopup(x, y, `+${points}`, color, points >= 200 ? 17 : 14);
     }
+
+    // Level up every 1000 points and immediately speed up villains
+    const computedLevel = Math.floor(state.score / POINTS_PER_LEVEL) + 1;
+    if (computedLevel > state.level) {
+      state.level = computedLevel;
+      syncVillainSpeeds();
+      showScoreLevelUp(getLevelConfig(state.level));
+    }
+
     updateHUD();
   }
 
@@ -509,9 +580,17 @@
   }
 
   function updateHUD() {
+    const levelCfg = getLevelConfig(state.level);
     scoreEl.textContent = String(state.score);
     highScoreEl.textContent = String(state.highScore);
-    levelEl.textContent = String(state.level);
+    levelEl.textContent = String(levelCfg.level);
+    levelDifficultyEl.textContent = levelCfg.label;
+
+    levelPill.classList.remove('tier-easy', 'tier-medium', 'tier-hard', 'tier-master');
+    levelPill.classList.add(levelCfg.cssClass);
+
+    const progressPct = ((state.score % POINTS_PER_LEVEL) / POINTS_PER_LEVEL) * 100;
+    levelProgressBar.style.width = `${progressPct}%`;
     renderLives();
   }
 
@@ -537,6 +616,8 @@
     pauseOverlay.classList.add('hidden');
     gameOverOverlay.classList.add('hidden');
     levelBanner.classList.add('hidden');
+    levelToast.classList.add('hidden');
+    state.levelToastTimer = 0;
 
     state.mode = 'playing';
     updateHUD();
@@ -556,16 +637,15 @@
   function triggerLevelUp() {
     state.mode = 'levelup';
     state.modeTimer = 2.4;
-    state.level += 1;
+    const levelCfg = getLevelConfig(state.level);
 
-    // Bonus Papa Smurf red hat celebration on level 3+ if user hasn't toggled manually
-    levelBannerTitle.textContent = `NIVÅ ${state.level}`;
-    levelBannerSub.textContent =
-      state.level % 2 === 0
-        ? 'Gargamel och Azrael blir snabbare i skogen!'
-        : 'Smurfbyn glöder starkare — håll utkik efter Gyllene Bär!';
+    levelBannerTag.textContent = 'BANA AVKLARAD!';
+    levelBannerTitle.textContent = `NIVÅ ${levelCfg.level} · ${levelCfg.label}`;
+    levelBannerSub.textContent = 'Alla bär samlade! Ny skogsbana laddas...';
     levelBanner.classList.remove('hidden');
     magicBanner.classList.add('hidden');
+    levelToast.classList.add('hidden');
+    state.levelToastTimer = 0;
     updateHUD();
     audio.playSmurfTheme(true);
   }
@@ -581,11 +661,14 @@
   }
 
   function triggerGameOver() {
+    const levelCfg = getLevelConfig(state.level);
     state.mode = 'gameover';
     finalScoreEl.textContent = String(state.score);
     finalHighScoreEl.textContent = String(state.highScore);
-    finalLevelEl.textContent = String(state.level);
+    finalLevelEl.textContent = `${levelCfg.level} (${levelCfg.label})`;
     newRecordMsg.classList.toggle('hidden', !state.newRecord);
+    levelToast.classList.add('hidden');
+    state.levelToastTimer = 0;
     gameOverOverlay.classList.remove('hidden');
   }
 
@@ -757,9 +840,10 @@
       return pickBestDir(valid, col, row, pCol, pRow, true);
     }
 
-    // Periodically alternate scatter / chase waves
+    // Periodically alternate scatter / chase waves (gentler on easy levels, more aggressive on hard)
     const waveCycle = state.elapsed % 24;
-    const isScatter = waveCycle < 5;
+    const scatterWindow = Math.max(2.5, 7.2 - (state.level - 1) * 0.75);
+    const isScatter = waveCycle < scatterWindow;
 
     let targetX = pCol;
     let targetY = pRow;
@@ -787,8 +871,9 @@
         targetY = v.scatter.y;
       }
     } else {
-      // Shadow Imp: unpredictable random wanderer
-      if (Math.random() < 0.72) {
+      // Shadow Imp: starts more random on easy levels, grows smarter on harder levels
+      const randomChance = Math.max(0.35, 0.78 - (state.level - 1) * 0.06);
+      if (Math.random() < randomChance) {
         return valid[Math.floor(Math.random() * valid.length)];
       }
     }
@@ -980,6 +1065,14 @@
     updateAmbient(dt);
 
     if (state.mode === 'playing') {
+      if (state.levelToastTimer > 0) {
+        state.levelToastTimer -= dt;
+        if (state.levelToastTimer <= 0) {
+          state.levelToastTimer = 0;
+          levelToast.classList.add('hidden');
+        }
+      }
+
       if (state.magicTimer > 0) {
         state.magicTimer -= dt;
         magicTimerEl.textContent = `${Math.max(0, state.magicTimer).toFixed(1)}s`;
